@@ -1,0 +1,48 @@
+name: Publish Craft Planner static website
+on:
+  push:
+    branches: [main]
+    paths:
+      - poe-planner-release.tar.gz
+      - .github/workflows/pages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - name: Unpack browser-ready release
+        run: |
+          python3 - <<'PY'
+          import tarfile, pathlib
+          with tarfile.open('poe-planner-release.tar.gz', 'r:gz') as release:
+              allowed={'assets', 'data', 'index.html', 'craft-home.html', 'classic.html', 'workbench.html', '.nojekyll'}
+              for f in release.getmembers():
+                  parts=pathlib.PurePosixPath(f.name).parts
+                  if f.name in {'.','./'} and f.isdir(): continue
+                  if not parts or parts[0] not in allowed or '..' in parts or not (f.isfile() or f.isdir()):
+                      raise SystemExit(f'Unexpected release entry: {f.name}')
+              release.extractall('_site', filter='data')
+          for name in ('index.html','craft-home.html','classic.html','workbench.html','.nojekyll'):
+              assert pathlib.Path('_site', name).is_file(), name
+          PY
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - name: Publish
+        id: deployment
+        uses: actions/deploy-pages@v4
